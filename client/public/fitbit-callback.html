@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fitbit Authorization - Processing</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .container {
+            background: white;
+            border-radius: 20px;
+            padding: 40px;
+            max-width: 500px;
+            width: 100%;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            text-align: center;
+        }
+        .spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #667eea;
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            animation: spin 1s linear infinite;
+            margin: 20px auto;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        h1 {
+            color: #667eea;
+            margin-bottom: 10px;
+            font-size: 24px;
+        }
+        .status {
+            color: #666;
+            margin: 20px 0;
+            font-size: 16px;
+        }
+        .success {
+            color: #10b981;
+            font-size: 18px;
+            font-weight: bold;
+            margin-top: 20px;
+        }
+        .error {
+            color: #ef4444;
+            font-size: 16px;
+            margin-top: 20px;
+        }
+        .code-display {
+            background: #f5f5f5;
+            padding: 15px;
+            border-radius: 8px;
+            margin: 20px 0;
+            word-break: break-all;
+            font-family: monospace;
+            font-size: 12px;
+            color: #333;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div id="loading">
+            <h1>🔄 Processing Fitbit Authorization</h1>
+            <div class="spinner"></div>
+            <p class="status">Please wait while we connect your Fitbit account...</p>
+        </div>
+        <div id="success" style="display: none;">
+            <h1>✅ Success!</h1>
+            <p class="success">Fitbit connected successfully!</p>
+            <p class="status">You can close this window now.</p>
+        </div>
+        <div id="error" style="display: none;">
+            <h1>❌ Error</h1>
+            <p class="error" id="errorMessage"></p>
+            <p class="status">Please try again or contact support.</p>
+        </div>
+        <div id="code-fallback" style="display: none;">
+            <h1>📋 Authorization Code</h1>
+            <p class="status">Please copy this code and paste it in the app:</p>
+            <div class="code-display" id="codeDisplay"></div>
+            <p class="status" style="font-size: 14px; color: #999;">
+                Return to the HealthTrack app and use the "Enter Code" button.
+            </p>
+        </div>
+    </div>
+
+    <script>
+        // Get URL parameters
+        const urlParams = new URLSearchParams(window.location.search);
+        const code = urlParams.get('code');
+        const state = urlParams.get('state');
+        const error = urlParams.get('error');
+
+        // Get app URL from localStorage or default
+        const appUrl = localStorage.getItem('healthtrack_app_url') || 'http://localhost:3000';
+        const apiUrl = localStorage.getItem('healthtrack_api_url') || 'http://localhost:5000/api';
+
+        // Get token from localStorage (set by the main app)
+        const token = localStorage.getItem('fitbit_auth_token') || sessionStorage.getItem('token');
+
+        if (error) {
+            // Handle error
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('error').style.display = 'block';
+            document.getElementById('errorMessage').textContent = `Authorization failed: ${error}`;
+        } else if (code) {
+            // Try to automatically connect if we have a token
+            if (token) {
+                connectFitbit(code);
+            } else {
+                // No token, show code for manual entry
+                showCodeFallback(code);
+            }
+        } else {
+            // No code, show error
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('error').style.display = 'block';
+            document.getElementById('errorMessage').textContent = 'No authorization code received';
+        }
+
+        async function connectFitbit(code) {
+            try {
+                const response = await fetch(`${apiUrl}/fitbit/connect`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`
+                    },
+                    body: JSON.stringify({ code, autoSync: true })
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    // Success!
+                    document.getElementById('loading').style.display = 'none';
+                    document.getElementById('success').style.display = 'block';
+                    
+                    // Try to send message to parent window
+                    if (window.opener) {
+                        window.opener.postMessage({
+                            type: 'FITBIT_CONNECTED',
+                            code: code,
+                            success: true,
+                            data: data
+                        }, '*');
+                        
+                        // Close window after 2 seconds
+                        setTimeout(() => {
+                            window.close();
+                        }, 2000);
+                    } else {
+                        // If no opener, try to redirect to app
+                        setTimeout(() => {
+                            window.location.href = `${appUrl}/track`;
+                        }, 2000);
+                    }
+                } else {
+                    throw new Error(data.message || 'Failed to connect Fitbit');
+                }
+            } catch (err) {
+                console.error('Connection error:', err);
+                // Show code fallback on error
+                showCodeFallback(code);
+            }
+        }
+
+        function showCodeFallback(code) {
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('code-fallback').style.display = 'block';
+            document.getElementById('codeDisplay').textContent = code;
+            
+            // Try to send message to parent/opener
+            if (window.opener) {
+                window.opener.postMessage({
+                    type: 'FITBIT_AUTH_CODE',
+                    code: code,
+                    state: state
+                }, '*');
+            }
+        }
+
+        // Listen for token from parent window
+        window.addEventListener('message', (event) => {
+            if (event.data.type === 'SET_FITBIT_TOKEN' && code) {
+                localStorage.setItem('fitbit_auth_token', event.data.token);
+                connectFitbit(code);
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fitbit Code Extractor</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .container {
+            background: white;
+            border-radius: 20px;
+            padding: 40px;
+            max-width: 600px;
+            width: 100%;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        }
+        h1 {
+            color: #667eea;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+        .instruction {
+            background: #f0f9ff;
+            border-left: 4px solid #667eea;
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 5px;
+        }
+        .instruction ol {
+            margin-left: 20px;
+            margin-top: 10px;
+        }
+        .instruction li {
+            margin: 8px 0;
+            line-height: 1.6;
+        }
+        .code-input {
+            width: 100%;
+            padding: 15px;
+            border: 2px solid #e5e7eb;
+            border-radius: 8px;
+            font-size: 16px;
+            margin: 20px 0;
+            font-family: monospace;
+        }
+        .code-input:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        .button {
+            width: 100%;
+            padding: 15px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+        .button:hover {
+            background: #5568d3;
+        }
+        .button:disabled {
+            background: #9ca3af;
+            cursor: not-allowed;
+        }
+        .success {
+            background: #d1fae5;
+            border-left: 4px solid #10b981;
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 5px;
+            color: #065f46;
+            display: none;
+        }
+        .error {
+            background: #fee2e2;
+            border-left: 4px solid #ef4444;
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 5px;
+            color: #991b1b;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📱 Fitbit Authorization Helper</h1>
+        
+        <div class="instruction">
+            <strong>Instructions:</strong>
+            <ol>
+                <li>After authorizing Fitbit, you'll be redirected to an external page</li>
+                <li>Look at the URL in your browser - it will contain <code>?code=...</code></li>
+                <li>Copy everything after <code>?code=</code> until the next <code>&</code> or <code>#</code></li>
+                <li>Paste the code in the box below and click "Connect"</li>
+                <li>Your Fitbit data will automatically sync to HealthTrack!</li>
+            </ol>
+        </div>
+        
+        <div class="success" id="success">
+            ✅ Fitbit connected successfully! Redirecting to app...
+        </div>
+        
+        <div class="error" id="error"></div>
+        
+        <input 
+            type="text" 
+            class="code-input" 
+            id="codeInput" 
+            placeholder="Paste the authorization code here (everything after ?code=)"
+            autocomplete="off"
+        />
+        
+        <button class="button" id="connectBtn" onclick="connectFitbit()">
+            Connect Fitbit & Sync Data
+        </button>
+        
+        <div style="margin-top: 20px; text-align: center; color: #666; font-size: 14px;">
+            <p>Or manually enter the code in the HealthTrack app using the "Enter Code" button.</p>
+        </div>
+    </div>
+
+    <script>
+        // Check if code is in URL (if user navigated directly from redirect)
+        const urlParams = new URLSearchParams(window.location.search);
+        const urlCode = urlParams.get('code');
+        if (urlCode) {
+            document.getElementById('codeInput').value = urlCode;
+            // Auto-connect if code found in URL
+            setTimeout(() => connectFitbit(), 500);
+        }
+
+        async function connectFitbit() {
+            const codeInput = document.getElementById('codeInput');
+            const connectBtn = document.getElementById('connectBtn');
+            const successDiv = document.getElementById('success');
+            const errorDiv = document.getElementById('error');
+            
+            const code = codeInput.value.trim();
+            
+            if (!code) {
+                errorDiv.style.display = 'block';
+                errorDiv.textContent = 'Please enter the authorization code';
+                return;
+            }
+            
+            // Clear previous messages
+            successDiv.style.display = 'none';
+            errorDiv.style.display = 'none';
+            connectBtn.disabled = true;
+            connectBtn.textContent = 'Connecting...';
+            
+            try {
+                // Get token from localStorage
+                const token = localStorage.getItem('token') || sessionStorage.getItem('token');
+                
+                if (!token) {
+                    // Redirect to login
+                    window.location.href = 'http://localhost:3000/login?fitbit=true';
+                    return;
+                }
+                
+                // Connect Fitbit
+                const response = await fetch('http://localhost:5000/api/fitbit/connect', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`
+                    },
+                    body: JSON.stringify({ code, autoSync: true })
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    // Success!
+                    successDiv.style.display = 'block';
+                    connectBtn.textContent = 'Connected! Redirecting...';
+                    
+                    // Redirect to app
+                    setTimeout(() => {
+                        window.location.href = 'http://localhost:3000/track?fitbit=connected';
+                    }, 1500);
+                } else {
+                    throw new Error(data.message || 'Failed to connect Fitbit');
+                }
+            } catch (error) {
+                errorDiv.style.display = 'block';
+                errorDiv.textContent = `Error: ${error.message}`;
+                connectBtn.disabled = false;
+                connectBtn.textContent = 'Connect Fitbit & Sync Data';
+            }
+        }
+        
+        // Allow Enter key to submit
+        document.getElementById('codeInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                connectFitbit();
+            }
+        });
+    </script>
+</body>
+</html>
